@@ -159,7 +159,7 @@ namespace Files.History.Tests
 			var report = FolderSelector.SelectWithReport(events, Always);
 
 			Assert.HasCount(HistoryDefaults.MaxDisplay, report.Selected);
-			Assert.AreEqual(15, report.Candidates.Count(c => c.Outcome == CandidateOutcome.NotEvaluated));
+			Assert.AreEqual(45 - HistoryDefaults.MaxDisplay, report.Candidates.Count(c => c.Outcome == CandidateOutcome.NotEvaluated));
 		}
 
 		[TestMethod]

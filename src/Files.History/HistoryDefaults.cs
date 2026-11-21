@@ -9,16 +9,16 @@ namespace Files.History
 	public static class HistoryDefaults
 	{
 		/// <summary>Number of usage events kept.</summary>
-		public const int HistorySize = 200;
+		public const int HistorySize = 500;
 
 		/// <summary>Number of most recently used folders that are always candidates.</summary>
-		public const int RecentRequired = 5;
+		public const int RecentRequired = 8;
 
 		/// <summary>Number of frequently used folders shown beside the recent ones.</summary>
 		public const int FrequentTop = 10;
 
 		/// <summary>Maximum number of leaf folders displayed.</summary>
-		public const int MaxDisplay = 30;
+		public const int MaxDisplay = 20;
 
 		/// <summary>Window in seconds in which the same file from different sources counts once.</summary>
 		public const int DedupeSeconds = 30;
