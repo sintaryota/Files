@@ -15,6 +15,8 @@ namespace FolderHistory
 		private const uint HotkeyVirtualKey = 0x48; // H
 		private const int EdgeShowTicks = 2;
 		private const int EdgeHideTicks = 6;
+		private const int RecentRoutesToOpen = 7;
+		private const int RecentLeavesInBold = 3;
 
 		// Folders directly under the user profile are shown as parents, so the profile itself is not listed.
 		private static readonly string[] BaseFolders = [Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)];
@@ -42,6 +44,7 @@ namespace FolderHistory
 		private OfficeMruSource? wordSource;
 		private string? signature;
 		private IReadOnlyList<HistoryNode> currentNodes = [];
+		private Font? boldFont;
 		private bool firstTree = true;
 		private bool visibleDecided;
 		private bool initStarted;
@@ -165,6 +168,7 @@ namespace FolderHistory
 			wordSource?.Dispose();
 			rebuildTimer.Dispose();
 			edgeTimer.Dispose();
+			boldFont?.Dispose();
 			tray.Visible = false;
 			tray.Dispose();
 		}
@@ -466,6 +470,9 @@ namespace FolderHistory
 						}
 					}
 
+					// Recency changes without the tree changing, so the emphasis is refreshed on every pass.
+					ApplyEmphasis();
+
 					statusLabel.Text = $"{folderCount} フォルダ / 履歴 {events.Count} 件 / {DateTime.Now:HH:mm:ss}";
 				}
 				while (rebuildAgain);
@@ -487,14 +494,14 @@ namespace FolderHistory
 			ApplyActiveRoute();
 		}
 
-		// Opens only the route to the folder used most recently and the route to the folder Explorer shows; every other parent is folded.
+		// Opens only the routes to the most recently used folders and to the folder Explorer shows; every other parent is folded.
 		private void ApplyActiveRoute()
 		{
 			var open = new HashSet<string>(HistoryPath.Comparer);
 
-			if (FindNewestRoute(currentNodes) is { } newest)
+			foreach (var route in FindNewestRoutes(currentNodes, RecentRoutesToOpen))
 			{
-				foreach (var node in newest)
+				foreach (var node in route)
 					open.Add(node.FullPath);
 			}
 
@@ -543,33 +550,80 @@ namespace FolderHistory
 				ApplyRoute(child, open);
 		}
 
-		// The nodes from the top down to the folder with the latest use.
-		private static List<HistoryNode>? FindNewestRoute(IEnumerable<HistoryNode> nodes)
+		// The routes from the top down to the leaf folders, newest use first.
+		private static IEnumerable<List<HistoryNode>> FindNewestRoutes(IEnumerable<HistoryNode> nodes, int count)
 		{
-			List<HistoryNode>? best = null;
+			var routes = new List<List<HistoryNode>>();
+			Collect(nodes, [], routes);
+			return routes.OrderByDescending(route => route[^1].LastUsed).Take(count);
 
-			foreach (var node in nodes)
+			static void Collect(IEnumerable<HistoryNode> nodes, List<HistoryNode> path, List<List<HistoryNode>> routes)
 			{
-				List<HistoryNode>? route;
-				if (node.Children.Count == 0)
+				foreach (var node in nodes)
 				{
-					route = [node];
+					var route = new List<HistoryNode>(path) { node };
+					if (node.Children.Count == 0)
+						routes.Add(route);
+					else
+						Collect(node.Children, route, routes);
 				}
-				else if (FindNewestRoute(node.Children) is { } inner)
-				{
-					inner.Insert(0, node);
-					route = inner;
-				}
-				else
-				{
-					continue;
-				}
+			}
+		}
 
-				if (best is null || route[^1].LastUsed > best[^1].LastUsed)
-					best = route;
+		// The folders used most recently are drawn in bold; tooltips follow the latest use.
+		private void ApplyEmphasis()
+		{
+			var newest = FindNewestRoutes(currentNodes, RecentLeavesInBold)
+				.Select(route => route[^1].FullPath)
+				.ToHashSet(HistoryPath.Comparer);
+
+			var lastUsed = new Dictionary<string, DateTimeOffset>(HistoryPath.Comparer);
+			CollectLastUsed(currentNodes, lastUsed);
+
+			boldFont ??= new Font(tree.Font, FontStyle.Bold);
+
+			tree.BeginUpdate();
+			try
+			{
+				foreach (TreeNode root in tree.Nodes)
+				{
+					if (root.Tag is string tag && tag != PinGroupTag)
+						Emphasize(root, newest, lastUsed);
+				}
+			}
+			finally
+			{
+				tree.EndUpdate();
 			}
 
-			return best;
+			static void CollectLastUsed(IEnumerable<HistoryNode> nodes, Dictionary<string, DateTimeOffset> sink)
+			{
+				foreach (var node in nodes)
+				{
+					sink[node.FullPath] = node.LastUsed;
+					CollectLastUsed(node.Children, sink);
+				}
+			}
+		}
+
+		private void Emphasize(TreeNode node, HashSet<string> newest, Dictionary<string, DateTimeOffset> lastUsed)
+		{
+			if (node.Tag is string path)
+			{
+				var font = node.Nodes.Count == 0 && newest.Contains(path) ? boldFont : null;
+				if (!ReferenceEquals(node.NodeFont, font))
+				{
+					node.NodeFont = font;
+					// Setting the text again makes the tree measure the row with the new font, so bold text is not clipped.
+					node.Text = node.Text;
+				}
+
+				if (lastUsed.TryGetValue(path, out var time))
+					node.ToolTipText = $"{path}{Environment.NewLine}最終使用: {time.ToLocalTime():yyyy-MM-dd HH:mm}";
+			}
+
+			foreach (TreeNode child in node.Nodes)
+				Emphasize(child, newest, lastUsed);
 		}
 
 		private static void AddRouteToPath(IEnumerable<HistoryNode> nodes, string path, HashSet<string> open)
