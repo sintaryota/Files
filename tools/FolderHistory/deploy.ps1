@@ -12,6 +12,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$staging = Join-Path $repo 'tools\FolderHistory\bin\publish'
 $installDir = Join-Path $env:LOCALAPPDATA 'Programs\FolderHistory'
 $exe = Join-Path $installDir 'FolderHistory.exe'
 $shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Folder History.lnk'
@@ -28,13 +29,33 @@ if (-not $SkipTests) {
     Check 'テスト'
 }
 
-Step '動いている Folder History を終了'
-Get-Process FolderHistory -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep -Seconds 1
-
-Step "配布用の exe を作成: $installDir"
-dotnet publish (Join-Path $repo 'tools\FolderHistory') -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o $installDir
+# The exe is built in a staging folder first, so a running or scanned copy in the install folder cannot break the build.
+Step "配布用の exe を作成: $staging"
+if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
+dotnet publish (Join-Path $repo 'tools\FolderHistory') -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o $staging
 Check '配布用の exe の作成'
+
+Step '動いている Folder History を終了'
+$running = Get-Process FolderHistory -ErrorAction SilentlyContinue
+if ($running) {
+    $running | Stop-Process -Force
+    $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
+}
+
+Step "インストール: $installDir"
+New-Item -ItemType Directory -Path $installDir -Force | Out-Null
+$copied = $false
+for ($attempt = 1; $attempt -le 5 -and -not $copied; $attempt++) {
+    try {
+        Copy-Item (Join-Path $staging '*') $installDir -Recurse -Force
+        $copied = $true
+    }
+    catch {
+        Write-Host "  コピーできませんでした（$attempt 回目）。2 秒後にやり直します: $($_.Exception.Message)" -ForegroundColor Yellow
+        Start-Sleep -Seconds 2
+    }
+}
+if (-not $copied) { throw "インストール先にコピーできませんでした。Folder History を終了してから、もう一度実行してください。" }
 
 Step 'スタートメニューにショートカットを作成'
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
@@ -51,4 +72,3 @@ if (-not $NoStart) {
 Write-Host "`n完了しました。" -ForegroundColor Green
 Write-Host "exe: $exe"
 Write-Host 'スタートメニューで「Folder History」と入力すると起動できます。'
-Write-Host '初回は、ツールバーの「自動起動」を一度オフにして、もう一度オンにすると、この exe の場所が登録されます。'
