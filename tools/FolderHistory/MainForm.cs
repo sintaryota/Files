@@ -17,6 +17,7 @@ namespace FolderHistory
 		private const int EdgeHideTicks = 6;
 		private const int RecentRoutesToOpen = 7;
 		private const int RecentLeavesInBold = 3;
+		private const int EdgeTopOffsetLines = 5;
 
 		// Folders directly under the user profile are shown as parents, so the profile itself is not listed.
 		private static readonly string[] BaseFolders = [Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)];
@@ -911,7 +912,10 @@ namespace FolderHistory
 		{
 			var area = Screen.AllScreens.OrderBy(screen => screen.Bounds.Left).First().WorkingArea;
 			var width = Math.Clamp(settings.EdgeWidth, 240, Math.Max(240, area.Width / 2));
-			Bounds = new Rectangle(area.Left, area.Top, width, area.Height);
+
+			// Start a few text lines below the top so the top-left corner of the app underneath stays visible.
+			var offset = Math.Min(Font.Height * EdgeTopOffsetLines, area.Height / 3);
+			Bounds = new Rectangle(area.Left, area.Top + offset, width, area.Height - offset);
 		}
 
 		private void ShowAtEdge()
