@@ -86,6 +86,10 @@ powershell -ExecutionPolicy Bypass -File tools\FolderHistory\deploy.ps1
 
 `-SkipTests` でテストを省き、`-NoStart` で起動しません。exe は `%LOCALAPPDATA%\Programs\FolderHistory` に作られます。
 
+## 管理者権限のないPCで使う場合
+
+.NET を入れられないPC向けに、Windows に最初から入っている .NET Framework 4.8 で動く版があります。`tools/FolderHistory.Net48/README.md` を見てください。
+
 ## ライセンス
 
 MIT License。Copyright (c) koji inoguchi(nagasaki)。リポジトリのルートの `LICENSE-MIT` と `FORK_NOTICE.md` を参照してください。
