@@ -56,6 +56,36 @@ namespace FolderHistory
 		[DataMember(Name = "EdgeWidth")]
 		public int EdgeWidth { get; set; }
 
+		/// <summary>Maximum number of leaf folders shown.</summary>
+		[DataMember(Name = "MaxFolders")]
+		public int MaxFolders { get; set; }
+
+		/// <summary>Number of usage events kept and aggregated.</summary>
+		[DataMember(Name = "HistorySize")]
+		public int HistorySize { get; set; }
+
+		/// <summary>Number of most recently used folders that are always candidates.</summary>
+		[DataMember(Name = "RecentRequired")]
+		public int RecentRequired { get; set; }
+
+		/// <summary>Number of most recently used folders whose route is opened when the window becomes active.</summary>
+		[DataMember(Name = "RoutesToOpen")]
+		public int RoutesToOpen { get; set; }
+
+		/// <summary>Number of most recently used folders drawn in bold.</summary>
+		[DataMember(Name = "BoldCount")]
+		public int BoldCount { get; set; }
+
+		// Keeps values edited by hand in settings.json within the ranges the settings window allows.
+		public void Normalize()
+		{
+			MaxFolders = SettingLimits.Clamp(MaxFolders, SettingLimits.MaxFoldersMin, SettingLimits.MaxFoldersMax);
+			HistorySize = SettingLimits.Clamp(HistorySize, SettingLimits.HistorySizeMin, SettingLimits.HistorySizeMax);
+			RecentRequired = SettingLimits.Clamp(RecentRequired, SettingLimits.RecentRequiredMin, SettingLimits.RecentRequiredMax);
+			RoutesToOpen = SettingLimits.Clamp(RoutesToOpen, SettingLimits.RoutesToOpenMin, SettingLimits.RoutesToOpenMax);
+			BoldCount = SettingLimits.Clamp(BoldCount, SettingLimits.BoldCountMin, SettingLimits.BoldCountMax);
+		}
+
 		// The serializer skips constructors, so defaults for values missing from the file are set here.
 		[OnDeserializing]
 		private void OnDeserializing(StreamingContext context) => SetDefaults();
@@ -75,6 +105,11 @@ namespace FolderHistory
 			PinnedFolders = new List<string>();
 			ReuseExplorer = true;
 			EdgeWidth = 340;
+			MaxFolders = 40;
+			HistorySize = 1000;
+			RecentRequired = 8;
+			RoutesToOpen = 15;
+			BoldCount = 3;
 		}
 
 		public static AppSettings Load()
@@ -85,7 +120,10 @@ namespace FolderHistory
 				{
 					using var stream = File.OpenRead(AppPaths.SettingsFile);
 					if (new DataContractJsonSerializer(typeof(AppSettings)).ReadObject(stream) is AppSettings loaded)
+					{
+						loaded.Normalize();
 						return loaded;
+					}
 				}
 			}
 			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SerializationException || ex is XmlException)

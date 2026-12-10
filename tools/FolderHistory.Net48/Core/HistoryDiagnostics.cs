@@ -13,14 +13,14 @@ namespace FolderHistory.Core
 	/// </summary>
 	public static class HistoryDiagnostics
 	{
-		public static string Format(HistoryLog log, SelectionReport report, IReadOnlyList<HistoryNode> tree, DateTimeOffset now)
+		public static string Format(HistoryLog log, SelectionReport report, IReadOnlyList<HistoryNode> tree, DateTimeOffset now, int historySize = HistoryDefaults.HistorySize, int maxDisplay = HistoryDefaults.MaxDisplay)
 		{
 			var events = log.Snapshot().OrderByDescending(e => e.Time).ToList();
 			var sb = new StringBuilder();
 
 			sb.AppendLine("=== 履歴の診断 ===");
 			sb.AppendLine("作成: " + Local(now));
-			sb.AppendLine($"保持イベント: {events.Count} 件（集計対象は新しい順に最大 {HistoryDefaults.HistorySize} 件）");
+			sb.AppendLine($"保持イベント: {events.Count} 件（集計対象は新しい順に最大 {historySize} 件）");
 			foreach (HistorySource source in Enum.GetValues(typeof(HistorySource)))
 			{
 				var last = log.GetLastImported(source);
@@ -28,7 +28,7 @@ namespace FolderHistory.Core
 			}
 
 			sb.AppendLine();
-			sb.AppendLine($"=== 候補フォルダ（判定した順） 表示上限 {HistoryDefaults.MaxDisplay} 件 ===");
+			sb.AppendLine($"=== 候補フォルダ（判定した順） 表示上限 {maxDisplay} 件 ===");
 			var n = 0;
 			foreach (var c in report.Candidates)
 			{
@@ -36,7 +36,7 @@ namespace FolderHistory.Core
 				var origin = c.Origin == CandidateOrigin.Recent ? "直近" : "頻度";
 				sb.AppendLine($"[{n}] {c.Path}");
 				sb.AppendLine($"     枠: {origin} / 使用 {c.Count} 回 / 最終 {Local(c.LastUsed)}");
-				sb.AppendLine($"     結果: {Describe(c)}");
+				sb.AppendLine($"     結果: {Describe(c, maxDisplay)}");
 			}
 
 			sb.AppendLine();
@@ -54,7 +54,7 @@ namespace FolderHistory.Core
 			return sb.ToString();
 		}
 
-		private static string Describe(CandidateReport c)
+		private static string Describe(CandidateReport c, int maxDisplay)
 		{
 			switch (c.Outcome)
 			{
@@ -63,7 +63,7 @@ namespace FolderHistory.Core
 				case CandidateOutcome.ReplacedByDescendant: return $"一度は選んだが、配下の {c.Detail} が選ばれたため非表示";
 				case CandidateOutcome.SkippedHasSelectedDescendant: return $"除外: 配下の {c.Detail} がすでに表示対象";
 				case CandidateOutcome.SkippedMissing: return "除外: フォルダが存在しない";
-				case CandidateOutcome.NotEvaluated: return $"未判定: 表示上限 {HistoryDefaults.MaxDisplay} 件に達したため";
+				case CandidateOutcome.NotEvaluated: return $"未判定: 表示上限 {maxDisplay} 件に達したため";
 				default: return c.Outcome.ToString();
 			}
 		}

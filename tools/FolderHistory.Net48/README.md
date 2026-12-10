@@ -31,7 +31,9 @@ powershell -ExecutionPolicy Bypass -File tools\FolderHistory.Net48\build.ps1
 
 ## 使い方
 
-使い方、ツールバー、ショートカット（`Ctrl + Alt + H` など）は、.NET 10 版と同じです。`tools/FolderHistory/README.md` を見てください。
+使い方、ツールバー、ショートカット（`Ctrl + Alt + H` など）は、.NET 10 版と同じです。
+
+表示する件数などは、ツールバーの「設定…」から変えられます。exe を作り直したり、持ち込み直したりする必要はありません。`tools/FolderHistory/README.md` を見てください。
 
 ## ライセンス
 

@@ -10,14 +10,14 @@ namespace Files.History
 	/// </summary>
 	public static class HistoryDiagnostics
 	{
-		public static string Format(HistoryLog log, SelectionReport report, IReadOnlyList<HistoryNode> tree, DateTimeOffset now)
+		public static string Format(HistoryLog log, SelectionReport report, IReadOnlyList<HistoryNode> tree, DateTimeOffset now, int historySize = HistoryDefaults.HistorySize, int maxDisplay = HistoryDefaults.MaxDisplay)
 		{
 			var events = log.Snapshot().OrderByDescending(e => e.Time).ToList();
 			var sb = new StringBuilder();
 
 			sb.AppendLine("=== 履歴の診断 ===");
 			sb.AppendLine($"作成: {Local(now)}");
-			sb.AppendLine($"保持イベント: {events.Count} 件（集計対象は新しい順に最大 {HistoryDefaults.HistorySize} 件）");
+			sb.AppendLine($"保持イベント: {events.Count} 件（集計対象は新しい順に最大 {historySize} 件）");
 			foreach (var source in Enum.GetValues<HistorySource>())
 			{
 				var last = log.GetLastImported(source);
@@ -25,7 +25,7 @@ namespace Files.History
 			}
 
 			sb.AppendLine();
-			sb.AppendLine($"=== 候補フォルダ（判定した順） 表示上限 {HistoryDefaults.MaxDisplay} 件 ===");
+			sb.AppendLine($"=== 候補フォルダ（判定した順） 表示上限 {maxDisplay} 件 ===");
 			var n = 0;
 			foreach (var c in report.Candidates)
 			{
@@ -33,7 +33,7 @@ namespace Files.History
 				var origin = c.Origin == CandidateOrigin.Recent ? "直近" : "頻度";
 				sb.AppendLine($"[{n}] {c.Path}");
 				sb.AppendLine($"     枠: {origin} / 使用 {c.Count} 回 / 最終 {Local(c.LastUsed)}");
-				sb.AppendLine($"     結果: {Describe(c)}");
+				sb.AppendLine($"     結果: {Describe(c, maxDisplay)}");
 			}
 
 			sb.AppendLine();
@@ -51,14 +51,14 @@ namespace Files.History
 			return sb.ToString();
 		}
 
-		private static string Describe(CandidateReport c) => c.Outcome switch
+		private static string Describe(CandidateReport c, int maxDisplay) => c.Outcome switch
 		{
 			CandidateOutcome.Selected => "表示対象にした",
 			CandidateOutcome.SelectedReplacingAncestors => $"表示対象にした（上位フォルダ {c.Detail} は、これに置き換えて非表示）",
 			CandidateOutcome.ReplacedByDescendant => $"一度は選んだが、配下の {c.Detail} が選ばれたため非表示",
 			CandidateOutcome.SkippedHasSelectedDescendant => $"除外: 配下の {c.Detail} がすでに表示対象",
 			CandidateOutcome.SkippedMissing => "除外: フォルダが存在しない",
-			CandidateOutcome.NotEvaluated => $"未判定: 表示上限 {HistoryDefaults.MaxDisplay} 件に達したため",
+			CandidateOutcome.NotEvaluated => $"未判定: 表示上限 {maxDisplay} 件に達したため",
 			_ => c.Outcome.ToString()
 		};
 

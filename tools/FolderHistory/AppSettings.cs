@@ -29,12 +29,41 @@ namespace FolderHistory
 		/// <summary>True once the first-run auto start choice was made, so later changes by the user are kept.</summary>
 		public bool AutoStartConfigured { get; set; }
 
+		/// <summary>Maximum number of leaf folders shown.</summary>
+		public int MaxFolders { get; set; } = 40;
+
+		/// <summary>Number of usage events kept and aggregated.</summary>
+		public int HistorySize { get; set; } = 1000;
+
+		/// <summary>Number of most recently used folders that are always candidates.</summary>
+		public int RecentRequired { get; set; } = 8;
+
+		/// <summary>Number of most recently used folders whose route is opened when the window becomes active.</summary>
+		public int RoutesToOpen { get; set; } = 15;
+
+		/// <summary>Number of most recently used folders drawn in bold.</summary>
+		public int BoldCount { get; set; } = 3;
+
+		// Keeps values edited by hand in settings.json within the ranges the settings window allows.
+		public void Normalize()
+		{
+			MaxFolders = SettingLimits.Clamp(MaxFolders, SettingLimits.MaxFoldersMin, SettingLimits.MaxFoldersMax);
+			HistorySize = SettingLimits.Clamp(HistorySize, SettingLimits.HistorySizeMin, SettingLimits.HistorySizeMax);
+			RecentRequired = SettingLimits.Clamp(RecentRequired, SettingLimits.RecentRequiredMin, SettingLimits.RecentRequiredMax);
+			RoutesToOpen = SettingLimits.Clamp(RoutesToOpen, SettingLimits.RoutesToOpenMin, SettingLimits.RoutesToOpenMax);
+			BoldCount = SettingLimits.Clamp(BoldCount, SettingLimits.BoldCountMin, SettingLimits.BoldCountMax);
+		}
+
 		public static AppSettings Load()
 		{
 			try
 			{
 				if (File.Exists(AppPaths.SettingsFile))
-					return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(AppPaths.SettingsFile)) ?? new AppSettings();
+				{
+					var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(AppPaths.SettingsFile)) ?? new AppSettings();
+					loaded.Normalize();
+					return loaded;
+				}
 			}
 			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
 			{

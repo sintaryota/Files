@@ -11,7 +11,7 @@ namespace Files.History
 		private readonly object gate = new();
 		private readonly List<HistoryEvent> events = [];
 		private readonly Dictionary<HistorySource, DateTimeOffset> lastImported = [];
-		private readonly int capacity;
+		private int capacity;
 		private readonly TimeSpan dedupeWindow;
 
 		public HistoryLog(int capacity = HistoryDefaults.HistorySize, int dedupeSeconds = HistoryDefaults.DedupeSeconds)
@@ -22,6 +22,26 @@ namespace Files.History
 
 		/// <summary>Paths for which this returns true are never recorded, such as the app's own data folder.</summary>
 		public Func<string, bool>? Exclude { get; set; }
+
+		/// <summary>The number of events kept. Lowering it drops the oldest events.</summary>
+		public int Capacity
+		{
+			get
+			{
+				lock (gate)
+					return capacity;
+			}
+			set
+			{
+				lock (gate)
+				{
+					capacity = Math.Max(1, value);
+					Trim();
+				}
+
+				Changed?.Invoke(this, EventArgs.Empty);
+			}
+		}
 
 		/// <summary>Raised after the event list or import times change.</summary>
 		public event EventHandler? Changed;

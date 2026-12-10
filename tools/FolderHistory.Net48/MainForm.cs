@@ -23,8 +23,6 @@ namespace FolderHistory
 		private const uint HotkeyVirtualKey = 0x48; // H
 		private const int EdgeShowTicks = 2;
 		private const int EdgeHideTicks = 6;
-		private const int RecentRoutesToOpen = 7;
-		private const int RecentLeavesInBold = 3;
 		private const int EdgeTopOffsetLines = 5;
 
 		// Folders directly under the user profile are shown as parents, so the profile itself is not listed.
@@ -33,7 +31,7 @@ namespace FolderHistory
 		private readonly EventWaitHandle activateSignal;
 		private readonly bool startHidden;
 		private readonly AppSettings settings = AppSettings.Load();
-		private readonly HistoryLog log = new();
+		private readonly HistoryLog log;
 		private readonly HistoryStore store = new(AppPaths.HistoryFile);
 		private readonly TreeView tree = new();
 		private readonly ToolStripStatusLabel statusLabel = new();
@@ -71,6 +69,7 @@ namespace FolderHistory
 		{
 			this.activateSignal = activateSignal;
 			this.startHidden = startHidden;
+			log = new HistoryLog(settings.HistorySize);
 
 			Text = "Folder History";
 			Icon = SystemIcons.Application;
@@ -225,6 +224,9 @@ namespace FolderHistory
 			edgeButton.ToolTipText = "オン: 画面の左端にマウスを当てると表示し、離れると隠します";
 			edgeButton.CheckedChanged += (_, _) => ApplyEdgeMode(edgeButton.Checked);
 
+			var settingsButton = new ToolStripButton("設定…") { ToolTipText = "表示する件数などを変更します" };
+			settingsButton.Click += (_, _) => OpenSettings();
+
 			var diagnosticsButton = new ToolStripButton("診断");
 			diagnosticsButton.Click += async (_, _) => await ShowDiagnosticsAsync();
 
@@ -238,6 +240,7 @@ namespace FolderHistory
 				topMostButton,
 				autoStartButton,
 				new ToolStripSeparator(),
+				settingsButton,
 				diagnosticsButton,
 			});
 
@@ -457,9 +460,12 @@ namespace FolderHistory
 
 					var events = log.Snapshot();
 					var pins = settings.PinnedFolders.ToList();
+					var historySize = settings.HistorySize;
+					var recentRequired = settings.RecentRequired;
+					var maxFolders = settings.MaxFolders;
 					var (nodes, newSignature, folderCount) = await Task.Run(() =>
 					{
-						var selected = FolderSelector.Select(events, FolderCheck.Exists);
+						var selected = FolderSelector.Select(events, FolderCheck.Exists, historySize, recentRequired, maxFolders);
 						var built = HistoryTreeBuilder.Build(selected, BaseFolders);
 						return (built, string.Join("|", pins) + "#" + GetSignature(built), selected.Count);
 					});
@@ -508,7 +514,7 @@ namespace FolderHistory
 		{
 			var open = new HashSet<string>(HistoryPath.Comparer);
 
-			foreach (var route in FindNewestRoutes(currentNodes, RecentRoutesToOpen))
+			foreach (var route in FindNewestRoutes(currentNodes, settings.RoutesToOpen))
 			{
 				foreach (var node in route)
 					open.Add(node.FullPath);
@@ -582,7 +588,7 @@ namespace FolderHistory
 		// The folders used most recently are drawn in bold; tooltips follow the latest use.
 		private void ApplyEmphasis()
 		{
-			var newest = FindNewestRoutes(currentNodes, RecentLeavesInBold)
+			var newest = FindNewestRoutes(currentNodes, settings.BoldCount)
 				.Select(route => route[route.Count - 1].FullPath)
 				.ToHashSet(HistoryPath.Comparer);
 
@@ -837,6 +843,29 @@ namespace FolderHistory
 			}
 		}
 
+		// Applies the new limits at once: the history is trimmed or allowed to grow, and the tree is rebuilt and refolded.
+		private void OpenSettings()
+		{
+			using var dialog = new SettingsForm(settings);
+
+			modalDepth++;
+			try
+			{
+				if (dialog.ShowDialog(this) != DialogResult.OK)
+					return;
+			}
+			finally
+			{
+				modalDepth--;
+			}
+
+			settings.Save();
+			log.Capacity = settings.HistorySize;
+			signature = null;
+			firstTree = true;
+			ScheduleRebuild();
+		}
+
 		#region Pinned folders
 
 		private void Pin(string path)
@@ -979,9 +1008,9 @@ namespace FolderHistory
 			{
 				var text = await Task.Run(() =>
 				{
-					var report = FolderSelector.SelectWithReport(log.Snapshot(), FolderCheck.Exists);
+					var report = FolderSelector.SelectWithReport(log.Snapshot(), FolderCheck.Exists, settings.HistorySize, settings.RecentRequired, settings.MaxFolders);
 					var built = HistoryTreeBuilder.Build(report.Selected, BaseFolders);
-					return HistoryDiagnostics.Format(log, report, built, DateTimeOffset.UtcNow);
+					return HistoryDiagnostics.Format(log, report, built, DateTimeOffset.UtcNow, settings.HistorySize, settings.MaxFolders);
 				});
 
 				Directory.CreateDirectory(AppPaths.DataDirectory);
