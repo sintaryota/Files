@@ -108,7 +108,7 @@ namespace FolderHistory
 			MaxFolders = 40;
 			HistorySize = 1000;
 			RecentRequired = 8;
-			RoutesToOpen = 15;
+			RoutesToOpen = 10;
 			BoldCount = 3;
 		}
 

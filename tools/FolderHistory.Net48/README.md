@@ -33,6 +33,8 @@ powershell -ExecutionPolicy Bypass -File tools\FolderHistory.Net48\build.ps1
 
 使い方、ツールバー、ショートカット（`Ctrl + Alt + H` など）は、.NET 10 版と同じです。
 
+ツリーの作り方（ドライブ直下・ユーザーフォルダ直下より下で合流するところを親にする、ドライブごとの背景色、ドライブ順の並び、アクティブ時に最近使った10件の経路だけを開く）も同じです。
+
 表示する件数などは、ツールバーの「設定…」から変えられます。exe を作り直したり、持ち込み直したりする必要はありません。`tools/FolderHistory/README.md` を見てください。
 
 ## ライセンス
