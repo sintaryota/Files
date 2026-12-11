@@ -39,7 +39,7 @@ namespace FolderHistory
 		public int RecentRequired { get; set; } = 8;
 
 		/// <summary>Number of most recently used folders whose route is opened when the window becomes active.</summary>
-		public int RoutesToOpen { get; set; } = 15;
+		public int RoutesToOpen { get; set; } = 10;
 
 		/// <summary>Number of most recently used folders drawn in bold.</summary>
 		public int BoldCount { get; set; } = 3;

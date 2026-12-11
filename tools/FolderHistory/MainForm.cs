@@ -17,8 +17,20 @@ namespace FolderHistory
 		private const int EdgeHideTicks = 6;
 		private const int EdgeTopOffsetLines = 5;
 
-		// Folders directly under the user profile are shown as parents, so the profile itself is not listed.
-		private static readonly string[] BaseFolders = [Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)];
+		// On the drive that holds it, only the user folder is shown, and it gets one color like a drive of its own.
+		private static readonly string UserProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+		// One background color per drive (the user folder counts as one). The order is fixed; the colors carry no meaning.
+		private static readonly Color[] GroupColors =
+		[
+			Color.FromArgb(255, 244, 214),
+			Color.FromArgb(220, 236, 255),
+			Color.FromArgb(222, 244, 222),
+			Color.FromArgb(250, 226, 238),
+			Color.FromArgb(234, 228, 252),
+			Color.FromArgb(255, 230, 214),
+			Color.FromArgb(216, 242, 242),
+		];
 
 		private readonly EventWaitHandle activateSignal;
 		private readonly bool startHidden;
@@ -36,7 +48,7 @@ namespace FolderHistory
 		private readonly NotifyIcon tray = new();
 		private readonly System.Windows.Forms.Timer rebuildTimer = new() { Interval = 1000 };
 		private readonly System.Windows.Forms.Timer edgeTimer = new() { Interval = 100 };
-		private readonly HashSet<string> collapsed = new(HistoryPath.Comparer);
+		private readonly HashSet<string> expanded = new(HistoryPath.Comparer);
 
 		private RegisteredWaitHandle? activateWait;
 		private RecentItemsSource? recentSource;
@@ -247,8 +259,8 @@ namespace FolderHistory
 			tree.MouseDown += (_, e) => suppressToggle = e.Clicks >= 2;
 			tree.BeforeExpand += OnBeforeToggle;
 			tree.BeforeCollapse += OnBeforeToggle;
-			tree.AfterExpand += (_, e) => TrackExpansion(e.Node, expanded: true);
-			tree.AfterCollapse += (_, e) => TrackExpansion(e.Node, expanded: false);
+			tree.AfterExpand += (_, e) => TrackExpansion(e.Node, isExpanded: true);
+			tree.AfterCollapse += (_, e) => TrackExpansion(e.Node, isExpanded: false);
 			tree.NodeMouseClick += (_, e) =>
 			{
 				if (e.Button == MouseButtons.Right)
@@ -455,20 +467,21 @@ namespace FolderHistory
 					var historySize = settings.HistorySize;
 					var recentRequired = settings.RecentRequired;
 					var maxFolders = settings.MaxFolders;
-					var (nodes, newSignature, folderCount) = await Task.Run(() =>
+					var (groups, newSignature, folderCount) = await Task.Run(() =>
 					{
-						var selected = FolderSelector.Select(events, FolderCheck.Exists, historySize, recentRequired, maxFolders);
-						var built = HistoryTreeBuilder.Build(selected, BaseFolders);
-						return (built, string.Join('|', pins) + "#" + GetSignature(built), selected.Count);
+						var scoped = events.Where(e => GroupedTreeBuilder.IsInScope(e.Folder, UserProfile));
+						var selected = FolderSelector.Select(scoped, FolderCheck.Exists, historySize, recentRequired, maxFolders);
+						var built = GroupedTreeBuilder.Build(selected, UserProfile);
+						return (built, string.Join('|', pins) + "#" + string.Join('#', built.Select(g => g.Key + "=" + GetSignature(g.Nodes))), selected.Count);
 					});
 
-					currentNodes = nodes;
+					currentNodes = groups.SelectMany(g => g.Nodes).ToList();
 
 					// Rebuilding resets the rows, so leave them alone when nothing changed.
 					if (newSignature != signature)
 					{
 						signature = newSignature;
-						ApplyTree(pins, nodes);
+						ApplyTree(pins, groups);
 
 						if (firstTree)
 						{
@@ -537,19 +550,19 @@ namespace FolderHistory
 			// Pinned folders have no children to fold.
 			if (tag == PinGroupTag)
 			{
-				collapsed.Remove(tag);
+				expanded.Add(tag);
 				node.Expand();
 				return;
 			}
 
 			if (open.Contains(tag))
 			{
-				collapsed.Remove(tag);
+				expanded.Add(tag);
 				node.Expand();
 			}
 			else
 			{
-				collapsed.Add(tag);
+				expanded.Remove(tag);
 				node.Collapse();
 			}
 
@@ -666,7 +679,7 @@ namespace FolderHistory
 		private static string GetSignature(IEnumerable<HistoryNode> nodes)
 			=> string.Join('|', nodes.Select(n => $"{n.FullPath}\u0001{n.Name}\u0001{(n.IsLeaf ? 1 : 0)}[{GetSignature(n.Children)}]"));
 
-		private void ApplyTree(IReadOnlyList<string> pins, IReadOnlyList<HistoryNode> nodes)
+		private void ApplyTree(IReadOnlyList<string> pins, IReadOnlyList<HistoryGroup> groups)
 		{
 			var selectedPath = tree.SelectedNode?.Tag as string;
 
@@ -684,18 +697,27 @@ namespace FolderHistory
 					tree.Nodes.Add(group);
 				}
 
-				if (nodes.Count == 0)
+				if (groups.Count == 0)
 				{
 					if (pins.Count == 0)
 						tree.Nodes.Add("(まだ履歴がありません)");
 				}
 				else
 				{
-					tree.Nodes.AddRange(nodes.Select(CreateNode).ToArray());
+					for (var i = 0; i < groups.Count; i++)
+					{
+						var color = GroupColors[i % GroupColors.Length];
+						foreach (var node in groups[i].Nodes)
+						{
+							var item = CreateNode(node);
+							Paint(item, color);
+							tree.Nodes.Add(item);
+						}
+					}
 				}
 
 				foreach (TreeNode root in tree.Nodes)
-					ExpandUnlessCollapsed(root);
+					ApplyExpansionState(root);
 
 				if (selectedPath is not null && FindNode(tree.Nodes, selectedPath) is { } found)
 					tree.SelectedNode = found;
@@ -731,13 +753,23 @@ namespace FolderHistory
 			return item;
 		}
 
-		private void ExpandUnlessCollapsed(TreeNode node)
+		private static void Paint(TreeNode node, Color color)
 		{
-			if (node.Tag is string path && !collapsed.Contains(path))
+			node.BackColor = color;
+			foreach (TreeNode child in node.Nodes)
+				Paint(child, color);
+		}
+
+		// Rows start folded; only rows the user or the active route opened are expanded, so a rebuild shows new parents folded.
+		private void ApplyExpansionState(TreeNode node)
+		{
+			if (node.Tag is string path && (path == PinGroupTag || expanded.Contains(path)))
 				node.Expand();
+			else
+				node.Collapse();
 
 			foreach (TreeNode child in node.Nodes)
-				ExpandUnlessCollapsed(child);
+				ApplyExpansionState(child);
 		}
 
 		private static TreeNode? FindNode(TreeNodeCollection nodes, string path)
@@ -763,15 +795,15 @@ namespace FolderHistory
 			suppressToggle = false;
 		}
 
-		private void TrackExpansion(TreeNode? node, bool expanded)
+		private void TrackExpansion(TreeNode? node, bool isExpanded)
 		{
 			if (building || node?.Tag is not string path)
 				return;
 
-			if (expanded)
-				collapsed.Remove(path);
+			if (isExpanded)
+				expanded.Add(path);
 			else
-				collapsed.Add(path);
+				expanded.Remove(path);
 		}
 
 		// The path of a folder row; null for the pin group and the placeholder.
@@ -1001,8 +1033,9 @@ namespace FolderHistory
 			{
 				var text = await Task.Run(() =>
 				{
-					var report = FolderSelector.SelectWithReport(log.Snapshot(), FolderCheck.Exists, settings.HistorySize, settings.RecentRequired, settings.MaxFolders);
-					var built = HistoryTreeBuilder.Build(report.Selected, BaseFolders);
+					var scoped = log.Snapshot().Where(e => GroupedTreeBuilder.IsInScope(e.Folder, UserProfile));
+					var report = FolderSelector.SelectWithReport(scoped, FolderCheck.Exists, settings.HistorySize, settings.RecentRequired, settings.MaxFolders);
+					var built = GroupedTreeBuilder.Build(report.Selected, UserProfile).SelectMany(g => g.Nodes).ToList();
 					return HistoryDiagnostics.Format(log, report, built, DateTimeOffset.UtcNow, settings.HistorySize, settings.MaxFolders);
 				});
 
