@@ -853,16 +853,23 @@ namespace FolderHistory
 			}
 		}
 
-		// While a dialog is open the edge mode must not hide the window under it.
 		private void ShowMessage(string text, MessageBoxIcon icon)
+			=> ShowModal(() => MessageBox.Show(this, text, Text, MessageBoxButtons.OK, icon));
+
+		// A topmost window can keep its dialog underneath it, so the window steps back from topmost while a dialog is open.
+		// The edge mode also must not hide the window while a dialog is open.
+		private DialogResult ShowModal(Func<DialogResult> show)
 		{
+			var topMost = TopMost;
 			modalDepth++;
+			TopMost = false;
 			try
 			{
-				MessageBox.Show(this, text, Text, MessageBoxButtons.OK, icon);
+				return show();
 			}
 			finally
 			{
+				TopMost = topMost;
 				modalDepth--;
 			}
 		}
@@ -871,17 +878,8 @@ namespace FolderHistory
 		private void OpenSettings()
 		{
 			using var dialog = new SettingsForm(settings);
-
-			modalDepth++;
-			try
-			{
-				if (dialog.ShowDialog(this) != DialogResult.OK)
-					return;
-			}
-			finally
-			{
-				modalDepth--;
-			}
+			if (ShowModal(() => dialog.ShowDialog(this)) != DialogResult.OK)
+				return;
 
 			settings.Save();
 			log.Capacity = settings.HistorySize;
@@ -926,16 +924,8 @@ namespace FolderHistory
 				UseDescriptionForTitle = true,
 			};
 
-			modalDepth++;
-			try
-			{
-				if (dialog.ShowDialog(this) == DialogResult.OK)
-					Pin(dialog.SelectedPath);
-			}
-			finally
-			{
-				modalDepth--;
-			}
+			if (ShowModal(() => dialog.ShowDialog(this)) == DialogResult.OK)
+				Pin(dialog.SelectedPath);
 		}
 
 		private static void OnTreeDragOver(object? sender, DragEventArgs e)
