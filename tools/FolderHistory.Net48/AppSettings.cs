@@ -76,6 +76,10 @@ namespace FolderHistory
 		[DataMember(Name = "BoldCount")]
 		public int BoldCount { get; set; }
 
+		/// <summary>Network paths treated as drives, one "X=\\server\share\folder" per line. Mapped drives are found on their own.</summary>
+		[DataMember(Name = "DriveAliases")]
+		public List<string> DriveAliases { get; set; } = new List<string>();
+
 		// Keeps values edited by hand in settings.json within the ranges the settings window allows.
 		public void Normalize()
 		{
@@ -95,6 +99,9 @@ namespace FolderHistory
 		{
 			if (PinnedFolders is null)
 				PinnedFolders = new List<string>();
+
+			if (DriveAliases is null)
+				DriveAliases = new List<string>();
 		}
 
 		private void SetDefaults()
@@ -110,6 +117,7 @@ namespace FolderHistory
 			RecentRequired = 8;
 			RoutesToOpen = 10;
 			BoldCount = 3;
+			DriveAliases = new List<string>();
 		}
 
 		public static AppSettings Load()

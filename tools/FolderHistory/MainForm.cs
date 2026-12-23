@@ -16,6 +16,7 @@ namespace FolderHistory
 		private const int EdgeShowTicks = 2;
 		private const int EdgeHideTicks = 6;
 		private const int EdgeTopOffsetLines = 5;
+		private const int TipOffsetChars = 6;
 
 		// On the drive that holds it, only the user folder is shown, and it gets one color like a drive of its own.
 		private static readonly string UserProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -56,6 +57,9 @@ namespace FolderHistory
 		private string? signature;
 		private IReadOnlyList<HistoryNode> currentNodes = [];
 		private Font? boldFont;
+		private PathAliases aliases;
+		private readonly ToolTip pathTip = new();
+		private TreeNode? tipNode;
 		private bool firstTree = true;
 		private bool visibleDecided;
 		private bool initStarted;
@@ -74,6 +78,7 @@ namespace FolderHistory
 			this.activateSignal = activateSignal;
 			this.startHidden = startHidden;
 			log = new HistoryLog(settings.HistorySize);
+			aliases = BuildAliases();
 
 			Text = "Folder History";
 			Icon = SystemIcons.Application;
@@ -181,6 +186,7 @@ namespace FolderHistory
 			rebuildTimer.Dispose();
 			edgeTimer.Dispose();
 			boldFont?.Dispose();
+			pathTip.Dispose();
 			tray.Visible = false;
 			tray.Dispose();
 		}
@@ -249,7 +255,17 @@ namespace FolderHistory
 			});
 
 			tree.Dock = DockStyle.Fill;
-			tree.ShowNodeToolTips = true;
+			// The full path is shown by our own tooltip, placed to the right of the pointer.
+			tree.ShowNodeToolTips = false;
+			tree.NodeMouseHover += (_, e) => ShowPathTip(e.Node);
+			tree.MouseMove += OnTreeMouseMove;
+			tree.MouseLeave += (_, _) => HidePathTip();
+			tree.MouseDown += (_, _) => HidePathTip();
+
+			// Rows are drawn by us so their drive color fills the line, not just the text.
+			tree.DrawMode = TreeViewDrawMode.OwnerDrawText;
+			tree.DrawNode += OnDrawNode;
+			tree.Resize += (_, _) => tree.Invalidate();
 			tree.HideSelection = false;
 			tree.AllowDrop = true;
 			tree.DragEnter += OnTreeDragOver;
@@ -464,12 +480,13 @@ namespace FolderHistory
 
 					var events = log.Snapshot();
 					var pins = settings.PinnedFolders.ToList();
+					var currentAliases = aliases;
 					var historySize = settings.HistorySize;
 					var recentRequired = settings.RecentRequired;
 					var maxFolders = settings.MaxFolders;
 					var (groups, newSignature, folderCount) = await Task.Run(() =>
 					{
-						var scoped = events.Where(e => GroupedTreeBuilder.IsInScope(e.Folder, UserProfile));
+						var scoped = events.Select(e => currentAliases.Apply(e)).Where(e => GroupedTreeBuilder.IsInScope(e.Folder, UserProfile));
 						var selected = FolderSelector.Select(scoped, FolderCheck.Exists, historySize, recentRequired, maxFolders);
 						var built = GroupedTreeBuilder.Build(selected, UserProfile);
 						return (built, string.Join('|', pins) + "#" + string.Join('#', built.Select(g => g.Key + "=" + GetSignature(g.Nodes))), selected.Count);
@@ -526,7 +543,7 @@ namespace FolderHistory
 			}
 
 			if (ExplorerNavigator.GetCurrentFolder() is { } folder)
-				AddRouteToPath(currentNodes, folder, open);
+				AddRouteToPath(currentNodes, aliases.Apply(folder), open);
 
 			building = true;
 			tree.BeginUpdate();
@@ -877,15 +894,83 @@ namespace FolderHistory
 		// Applies the new limits at once: the history is trimmed or allowed to grow, and the tree is rebuilt and refolded.
 		private void OpenSettings()
 		{
-			using var dialog = new SettingsForm(settings);
+			var detected = MappedDrives.Read().Select(pair => pair.Key + ": = " + pair.Value).ToList();
+			using var dialog = new SettingsForm(settings, detected);
 			if (ShowModal(() => dialog.ShowDialog(this)) != DialogResult.OK)
 				return;
 
 			settings.Save();
+			aliases = BuildAliases();
 			log.Capacity = settings.HistorySize;
 			signature = null;
 			firstTree = true;
 			ScheduleRebuild();
+		}
+
+		// Mapped network drives found on this PC, then the ones typed in the settings; a typed entry wins for the same drive.
+		private PathAliases BuildAliases()
+		{
+			var typed = settings.DriveAliases
+				.Select(line => PathAliases.ParseLine(line))
+				.Where(pair => pair.HasValue)
+				.Select(pair => pair!.Value);
+
+			return new PathAliases(MappedDrives.Read().Concat(typed));
+		}
+
+		// Fills the row from the text to the right edge with the drive color; the indent and the expand glyph keep the tree's own drawing.
+		private void OnDrawNode(object? sender, DrawTreeNodeEventArgs e)
+		{
+			var node = e.Node;
+			if (node is null || e.Bounds.IsEmpty)
+			{
+				e.DrawDefault = true;
+				return;
+			}
+
+			var selected = (e.State & TreeNodeStates.Selected) != 0;
+			var back = selected
+				? (tree.Focused ? SystemColors.Highlight : SystemColors.ControlLight)
+				: (node.BackColor.IsEmpty ? tree.BackColor : node.BackColor);
+			var fore = selected && tree.Focused ? SystemColors.HighlightText : tree.ForeColor;
+
+			var row = new Rectangle(e.Bounds.Left, e.Bounds.Top, Math.Max(e.Bounds.Width, tree.ClientSize.Width - e.Bounds.Left), e.Bounds.Height);
+			using (var brush = new SolidBrush(back))
+				e.Graphics.FillRectangle(brush, row);
+
+			TextRenderer.DrawText(
+				e.Graphics,
+				node.Text,
+				node.NodeFont ?? tree.Font,
+				row,
+				fore,
+				TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+		}
+
+		// Shown a few characters to the right of the pointer so the rows under it stay readable.
+		private void ShowPathTip(TreeNode? node)
+		{
+			if (node is null || string.IsNullOrEmpty(node.ToolTipText))
+				return;
+
+			tipNode = node;
+			var pointer = tree.PointToClient(Cursor.Position);
+			pathTip.Show(node.ToolTipText, tree, pointer.X + Font.Height * TipOffsetChars, pointer.Y + Font.Height, 15000);
+		}
+
+		private void HidePathTip()
+		{
+			if (tipNode is null)
+				return;
+
+			tipNode = null;
+			pathTip.Hide(tree);
+		}
+
+		private void OnTreeMouseMove(object? sender, MouseEventArgs e)
+		{
+			if (tipNode is not null && tree.GetNodeAt(e.Location) != tipNode)
+				HidePathTip();
 		}
 
 		#region Pinned folders
@@ -1023,7 +1108,7 @@ namespace FolderHistory
 			{
 				var text = await Task.Run(() =>
 				{
-					var scoped = log.Snapshot().Where(e => GroupedTreeBuilder.IsInScope(e.Folder, UserProfile));
+					var scoped = log.Snapshot().Select(e => aliases.Apply(e)).Where(e => GroupedTreeBuilder.IsInScope(e.Folder, UserProfile));
 					var report = FolderSelector.SelectWithReport(scoped, FolderCheck.Exists, settings.HistorySize, settings.RecentRequired, settings.MaxFolders);
 					var built = GroupedTreeBuilder.Build(report.Selected, UserProfile).SelectMany(g => g.Nodes).ToList();
 					return HistoryDiagnostics.Format(log, report, built, DateTimeOffset.UtcNow, settings.HistorySize, settings.MaxFolders);

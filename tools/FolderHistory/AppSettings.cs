@@ -44,6 +44,9 @@ namespace FolderHistory
 		/// <summary>Number of most recently used folders drawn in bold.</summary>
 		public int BoldCount { get; set; } = 3;
 
+		/// <summary>Network paths treated as drives, one "X=\\server\share\folder" per line. Mapped drives are found on their own.</summary>
+		public List<string> DriveAliases { get; set; } = [];
+
 		// Keeps values edited by hand in settings.json within the ranges the settings window allows.
 		public void Normalize()
 		{
