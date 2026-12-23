@@ -94,5 +94,64 @@ namespace Files.History.Tests
 		[DataRow(@"\\srv\share", false)]
 		public void IsInScope(string folder, bool expected)
 			=> Assert.AreEqual(expected, GroupedTreeBuilder.IsInScope(folder, Profile));
+
+		[TestMethod]
+		public void GroupsCarryTheLabelShownInFrontOfTopRows()
+		{
+			var groups = GroupedTreeBuilder.Build(
+				[
+					Sel(@"C:\Users\kojii\Downloads\a", 1),
+					Sel(@"D:\b\c", 2),
+					Sel(@"\\srv\share\x\y", 3)
+				],
+				Profile);
+
+			CollectionAssert.AreEqual(new[] { "C:", "D:", "share" }, groups.Select(g => g.Label).ToArray());
+		}
+
+		[TestMethod]
+		public void ANamedRootIsShownLikeADriveOfItsOwn()
+		{
+			NamedRoot[] named = [new("議会担当", @"V:\共有\議会担当")];
+
+			var groups = GroupedTreeBuilder.Build(
+				[
+					Sel(@"V:\共有\議会担当\会議", 1),
+					Sel(@"V:\共有\議会担当\資料\2026", 2),
+					Sel(@"V:\共有\その他\x", 3),
+					Sel(@"D:\a\b", 4)
+				],
+				Profile,
+				named);
+
+			CollectionAssert.AreEqual(new[] { "議会担当", "D:", "V:" }, groups.Select(g => g.Label).ToArray());
+			Assert.AreEqual("会議\n資料\n  2026", Render(groups[0].Nodes));
+			Assert.AreEqual(@"V:\共有\議会担当", groups[0].RootPath);
+			Assert.AreEqual("共有\n  x", Render(groups[2].Nodes));
+		}
+
+		[TestMethod]
+		public void AListFolderThatIsTheNamedRootIsTheRootsOwnRow()
+		{
+			NamedRoot[] named = [new("議会担当", @"V:\共有\議会担当")];
+
+			var groups = GroupedTreeBuilder.Build([Sel(@"V:\共有\議会担当", 1), Sel(@"D:\a\b", 2)], Profile, named);
+
+			var top = groups[0].Nodes.Single();
+			Assert.AreEqual(groups[0].RootPath, top.FullPath);
+			Assert.IsTrue(top.IsLeaf);
+		}
+
+		[TestMethod]
+		public void NamedRootsKeepTheirOrderAndMayLieOutsideTheUserFolder()
+		{
+			NamedRoot[] named = [new("二", @"E:\two"), new("一", @"C:\Work")];
+
+			var groups = GroupedTreeBuilder.Build([Sel(@"C:\Work\a", 1), Sel(@"E:\two\b", 2)], Profile, named);
+
+			CollectionAssert.AreEqual(new[] { "二", "一" }, groups.Select(g => g.Label).ToArray());
+			Assert.IsTrue(GroupedTreeBuilder.IsInScope(@"C:\Work\a", Profile, named));
+			Assert.IsFalse(GroupedTreeBuilder.IsInScope(@"C:\Other\a", Profile, named));
+		}
 	}
 }

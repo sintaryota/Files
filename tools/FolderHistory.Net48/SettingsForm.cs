@@ -36,10 +36,8 @@ namespace FolderHistory
 		private readonly NumericUpDown recentRequired;
 		private readonly NumericUpDown routesToOpen;
 		private readonly NumericUpDown boldCount;
-		private readonly TextBox driveAliases;
 
-		/// <param name="detectedDrives">Mapped network drives found on this PC, shown for reference.</param>
-		public SettingsForm(AppSettings settings, IReadOnlyList<string> detectedDrives)
+		public SettingsForm(AppSettings settings)
 		{
 			this.settings = settings;
 
@@ -71,37 +69,6 @@ namespace FolderHistory
 			AddRow(table, "アクティブ時に経路を開くフォルダ（件）", routesToOpen);
 			AddRow(table, "太字にするフォルダ（件）", boldCount);
 
-			AddSpanningRow(table, new Label
-			{
-				Text = @"ネットワークのパスをドライブとして扱う（1行に1つ。例: X=\サーバー\共有\フォルダ）",
-				AutoSize = true,
-				MaximumSize = new Size(420, 0),
-				Margin = new Padding(3, 12, 3, 3),
-			});
-
-			driveAliases = new TextBox
-			{
-				Multiline = true,
-				ScrollBars = ScrollBars.Vertical,
-				WordWrap = false,
-				Width = 420,
-				Height = 90,
-				Text = string.Join(Environment.NewLine, settings.DriveAliases),
-			};
-			AddSpanningRow(table, driveAliases);
-
-			if (detectedDrives.Count > 0)
-			{
-				AddSpanningRow(table, new Label
-				{
-					Text = "このPCで見つかった割り当て（入力しなくても使います）:" + Environment.NewLine + string.Join(Environment.NewLine, detectedDrives),
-					AutoSize = true,
-					MaximumSize = new Size(420, 0),
-					ForeColor = SystemColors.GrayText,
-					Margin = new Padding(3, 3, 3, 3),
-				});
-			}
-
 			var note = new Label
 			{
 				Text = "OK を押すとすぐに反映します。集計する履歴を減らすと、古い履歴から消えます。",
@@ -132,7 +99,6 @@ namespace FolderHistory
 			settings.RecentRequired = (int)recentRequired.Value;
 			settings.RoutesToOpen = (int)routesToOpen.Value;
 			settings.BoldCount = (int)boldCount.Value;
-			settings.DriveAliases = driveAliases.Lines.Select(line => line.Trim()).Where(line => line.Length > 0).ToList();
 		}
 
 		private static NumericUpDown CreateInput(int value, int min, int max, int step)

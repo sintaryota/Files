@@ -65,7 +65,8 @@ namespace FolderHistory
 		private string? signature;
 		private IReadOnlyList<HistoryNode> currentNodes = new HistoryNode[0];
 		private Font? boldFont;
-		private PathAliases aliases;
+		private PathAliases aliases = PathAliases.None;
+		private IReadOnlyList<NamedRoot> namedRoots = new NamedRoot[0];
 		private readonly ToolTip pathTip = new();
 		private TreeNode? tipNode;
 		private bool firstTree = true;
@@ -86,7 +87,7 @@ namespace FolderHistory
 			this.activateSignal = activateSignal;
 			this.startHidden = startHidden;
 			log = new HistoryLog(settings.HistorySize);
-			aliases = BuildAliases();
+			ApplyDriveRules();
 
 			Text = "Folder History";
 			Icon = SystemIcons.Application;
@@ -245,6 +246,9 @@ namespace FolderHistory
 			var settingsButton = new ToolStripButton("設定…") { ToolTipText = "表示する件数などを変更します" };
 			settingsButton.Click += (_, _) => OpenSettings();
 
+			var drivesButton = new ToolStripButton("ドライブ…") { ToolTipText = "ネットワークのパスをドライブとして扱う設定と、フォルダを別のドライブのように見せる設定" };
+			drivesButton.Click += (_, _) => OpenDriveSettings();
+
 			var diagnosticsButton = new ToolStripButton("診断");
 			diagnosticsButton.Click += async (_, _) => await ShowDiagnosticsAsync();
 
@@ -259,6 +263,7 @@ namespace FolderHistory
 				autoStartButton,
 				new ToolStripSeparator(),
 				settingsButton,
+				drivesButton,
 				diagnosticsButton,
 			});
 
@@ -489,14 +494,15 @@ namespace FolderHistory
 					var events = log.Snapshot();
 					var pins = settings.PinnedFolders.ToList();
 					var currentAliases = aliases;
+					var currentRoots = namedRoots;
 					var historySize = settings.HistorySize;
 					var recentRequired = settings.RecentRequired;
 					var maxFolders = settings.MaxFolders;
 					var (groups, newSignature, folderCount) = await Task.Run(() =>
 					{
-						var scoped = events.Select(e => currentAliases.Apply(e)).Where(e => GroupedTreeBuilder.IsInScope(e.Folder, UserProfile));
+						var scoped = events.Select(e => currentAliases.Apply(e)).Where(e => GroupedTreeBuilder.IsInScope(e.Folder, UserProfile, currentRoots));
 						var selected = FolderSelector.Select(scoped, FolderCheck.Exists, historySize, recentRequired, maxFolders);
-						var built = GroupedTreeBuilder.Build(selected, UserProfile);
+						var built = GroupedTreeBuilder.Build(selected, UserProfile, currentRoots);
 						return (built, string.Join("|", pins) + "#" + string.Join("#", built.Select(g => g.Key + "=" + GetSignature(g.Nodes))), selected.Count);
 					});
 
@@ -735,6 +741,7 @@ namespace FolderHistory
 						foreach (var node in groups[i].Nodes)
 						{
 							var item = CreateNode(node);
+							item.Text = TopText(groups[i], node);
 							Paint(item, color);
 							tree.Nodes.Add(item);
 						}
@@ -902,29 +909,47 @@ namespace FolderHistory
 		// Applies the new limits at once: the history is trimmed or allowed to grow, and the tree is rebuilt and refolded.
 		private void OpenSettings()
 		{
-			var detected = MappedDrives.Read().Select(pair => pair.Key + ": = " + pair.Value).ToList();
-			using var dialog = new SettingsForm(settings, detected);
+			using var dialog = new SettingsForm(settings);
 			if (ShowModal(() => dialog.ShowDialog(this)) != DialogResult.OK)
 				return;
 
 			settings.Save();
-			aliases = BuildAliases();
 			log.Capacity = settings.HistorySize;
 			signature = null;
 			firstTree = true;
 			ScheduleRebuild();
 		}
 
-		// Mapped network drives found on this PC, then the ones typed in the settings; a typed entry wins for the same drive.
-		private PathAliases BuildAliases()
+		// Drive rows map network paths to drives (the mapped drives found on this PC count too); named rows show a folder like a drive.
+		private void ApplyDriveRules()
 		{
-			var typed = settings.DriveAliases
-				.Select(line => PathAliases.ParseLine(line))
-				.Where(pair => pair.HasValue)
-				.Select(pair => pair!.Value);
+			var entries = settings.DriveAliases
+				.Select(line => DriveEntry.Parse(line))
+				.Where(entry => entry is not null)
+				.Select(entry => entry!)
+				.ToList();
 
-			return new PathAliases(MappedDrives.Read().Concat(typed));
+			aliases = DriveEntry.BuildAliases(MappedDrives.Read(), entries);
+			namedRoots = DriveEntry.BuildNamedRoots(entries, aliases);
 		}
+
+		private void OpenDriveSettings()
+		{
+			var detected = MappedDrives.Read().Select(pair => pair.Key + ": = " + pair.Value).ToList();
+			using var dialog = new DriveSettingsForm(settings, detected);
+			if (ShowModal(() => dialog.ShowDialog(this)) != DialogResult.OK)
+				return;
+
+			settings.Save();
+			ApplyDriveRules();
+			signature = null;
+			firstTree = true;
+			ScheduleRebuild();
+		}
+
+		// "D:～testprogram": the drive or named folder in front, "～" standing for the folders left out between them.
+		private static string TopText(HistoryGroup group, HistoryNode node)
+			=> HistoryPath.Comparer.Equals(node.FullPath, group.RootPath) ? group.Label : group.Label + "～" + node.Name;
 
 		// Fills the row from the text to the right edge with the drive color; the indent and the expand glyph keep the tree's own drawing.
 		private void OnDrawNode(object? sender, DrawTreeNodeEventArgs e)
@@ -1115,9 +1140,9 @@ namespace FolderHistory
 			{
 				var text = await Task.Run(() =>
 				{
-					var scoped = log.Snapshot().Select(e => aliases.Apply(e)).Where(e => GroupedTreeBuilder.IsInScope(e.Folder, UserProfile));
+					var scoped = log.Snapshot().Select(e => aliases.Apply(e)).Where(e => GroupedTreeBuilder.IsInScope(e.Folder, UserProfile, namedRoots));
 					var report = FolderSelector.SelectWithReport(scoped, FolderCheck.Exists, settings.HistorySize, settings.RecentRequired, settings.MaxFolders);
-					var built = GroupedTreeBuilder.Build(report.Selected, UserProfile).SelectMany(g => g.Nodes).ToList();
+					var built = GroupedTreeBuilder.Build(report.Selected, UserProfile, namedRoots).SelectMany(g => g.Nodes).ToList();
 					return HistoryDiagnostics.Format(log, report, built, DateTimeOffset.UtcNow, settings.HistorySize, settings.MaxFolders);
 				});
 
