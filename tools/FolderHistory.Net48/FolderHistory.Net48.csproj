@@ -1,0 +1,23 @@
+<!--  Copyright (c) koji inoguchi(nagasaki). Licensed under the MIT License.  -->
+<!--  Folder History for .NET Framework 4.8, which Windows 10 (1903 or later) and Windows 11 already include. No install and no administrator rights are needed.  -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>WinExe</OutputType>
+        <TargetFramework>net48</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <AssemblyName>FolderHistory</AssemblyName>
+        <RootNamespace>FolderHistory</RootNamespace>
+        <ApplicationManifest>app.manifest</ApplicationManifest>
+        <PlatformTarget>AnyCPU</PlatformTarget>
+        <Prefer32Bit>false</Prefer32Bit>
+        <Configurations>Debug;Release</Configurations>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Reference Include="System.Windows.Forms" />
+        <Reference Include="System.Runtime.Serialization" />
+    </ItemGroup>
+
+</Project>

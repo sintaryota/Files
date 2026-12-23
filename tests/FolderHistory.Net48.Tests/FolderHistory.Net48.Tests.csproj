@@ -1,0 +1,28 @@
+<!--  Copyright (c) koji inoguchi(nagasaki). Licensed under the MIT License.  -->
+<!--  Runs the .NET Framework 4.8 build's core logic (compiled from its source files) on .NET 10, so it can be tested with dotnet test.  -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>$(TargetFrameworkVersion)</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <IsPackable>false</IsPackable>
+        <OutputType>Exe</OutputType>
+        <Configurations>Debug;Release</Configurations>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="MSTest.TestAdapter" />
+        <PackageReference Include="MSTest.TestFramework" />
+        <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Compile Include="..\..\tools\FolderHistory.Net48\Core\*.cs" Link="Core\%(Filename)%(Extension)" />
+    </ItemGroup>
+
+</Project>
